@@ -60,11 +60,20 @@ const SYSTEM_TABLES = [
   'template_core_checklist',
   'template_core_occurrence',
   'template_core_samplingevent',
+  'template_core_natural_history_collection',
+  'template_core_ecological_assessment',
+  'template_core_camptrap_deployment',
   'template_extension_dna_derived_data',
   'template_extension_extended_measurement_or_facts',
   'template_extension_occurrence',
   'template_extension_resource_relationship',
   'template_extension_simple_multimedia',
+  'template_extension_natural_history_collection_identification_history',
+  'template_extension_natural_history_collection_measurment_or_facts',
+  'template_extension_ecological_assessment_occurrence',
+  'template_extension_ecological_assessment_checklist',
+  'template_extension_camptrap_media',
+  'template_extension_camptrap_observation',
 ];
 
 const quoteIdentifier = (value: string) => `"${value.replace(/"/g, '""')}"`;
@@ -145,10 +154,10 @@ const syncSystemTablesFromBundledDb = async (
       }
 
       const quotedTable = quoteIdentifier(tableName);
-      await maintenance.exec(`DROP TABLE IF EXISTS ${quotedTable}`);
+      await maintenance.exec(`DROP TABLE IF EXISTS main.${quotedTable}`);
       await maintenance.exec(createSql);
       await maintenance.exec(
-        `INSERT INTO ${quotedTable} SELECT * FROM bundled.${quotedTable}`,
+        `INSERT INTO main.${quotedTable} SELECT * FROM bundled.${quotedTable}`,
       );
     }, Promise.resolve());
 
@@ -181,23 +190,16 @@ export const initDatabase = async () => {
 
   if (app.isPackaged) {
     const userDataPath = app.getPath('userData');
-    const dbVersionTagPath = path.join(userDataPath, 'odt-db-version.txt');
-    const packagedVersion = app.getVersion();
     const initialDbPath = path.join(
       process.resourcesPath,
       'assets',
       'odt.sqlite3',
     );
-    const existingVersionTag = fs.existsSync(dbVersionTagPath)
-      ? fs.readFileSync(dbVersionTagPath, 'utf-8').trim()
-      : '';
     const dbExists = fs.existsSync(dbPath);
     const userDbIsHealthy = dbExists
       ? await checkDatabaseIntegrity(dbPath)
       : false;
     const shouldRebuildDb = !dbExists || !userDbIsHealthy;
-    const shouldSyncSystemTables =
-      dbExists && userDbIsHealthy && existingVersionTag !== packagedVersion;
 
     // 本機 DB 不存在或損壞時，才用新打包資源中的 DB 重建整份 DB。
     if (shouldRebuildDb) {
@@ -210,10 +212,10 @@ export const initDatabase = async () => {
       }
 
       fs.copyFileSync(initialDbPath, dbPath);
-      fs.writeFileSync(dbVersionTagPath, packagedVersion, 'utf-8');
-    } else if (shouldSyncSystemTables) {
+    } else {
+      // 內建範本每次啟動都同步，修復舊版缺漏或空白的範本，
+      // 不依賴應用程式版本；同步清單以外的專案與自訂資料保持不變。
       await syncSystemTablesFromBundledDb(dbPath, initialDbPath);
-      fs.writeFileSync(dbVersionTagPath, packagedVersion, 'utf-8');
     }
   }
 
